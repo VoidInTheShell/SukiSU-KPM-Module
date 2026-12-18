@@ -66,6 +66,17 @@ static inline unsigned long symbol_lookup_name(const char *name)
     return sukisu_compact_find_symbol(name);
 }
 
+/* Stock KernelPatch's UND resolver calls the loader with bare "printk", but
+ * modern kernels export it as "_printk" instead. Try that alias before
+ * reporting the generic unknown-symbol error (hello/demo KPMs use printk). */
+static inline unsigned long symbol_lookup_name_with_aliases(const char *name)
+{
+    unsigned long addr = symbol_lookup_name(name);
+    if (!addr && !strcmp(name, "printk"))
+        addr = symbol_lookup_name("_printk");
+    return addr;
+}
+
 /*
  * module_alloc/module_memfree are not exported on arm64 5.10 (no CRC in
  * Module.symvers -> insmod would fail with unknown symbol), so resolve
@@ -279,7 +290,7 @@ static int simplify_symbols(struct kpm_module *mod, struct kpm_load_info *info)
         case SHN_UNDEF:
             if (!sym[i].st_name)
                 break;
-            addr = symbol_lookup_name(name);
+            addr = symbol_lookup_name_with_aliases(name);
             if (!addr) {
                 logke("unknown symbol: %s\n", name);
                 ret = -ENOENT;
